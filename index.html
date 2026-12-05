@@ -1114,8 +1114,8 @@
         const d = pw.document, g = id => d.getElementById(id), r = d.documentElement.style;
         r.setProperty('--bg', bg); r.setProperty('--fg', fg); r.setProperty('--ln', ln);
         g('pl').textContent = lab; g('pd').textContent = txt; g('pb').style.width = pct + '%';
-        const act = state === 'running' || state === 'paused';
-        g('pgo').textContent = state === 'paused' ? 'Resume' : 'Pause'; g('pgo').hidden = !act;
+        g('pgo').textContent = state === 'running' ? '\u275a\u275a Pause' : state === 'paused' ? '\u25b6 Resume' : '\u25b6 Play'; g('pgo').hidden = ringing;
+        g('pgo').disabled = state === 'idle' && $t('tGo').disabled;
         g('pst').hidden = !ringing; g('prs').hidden = ringing; g('prs').disabled = state === 'idle';
       }
       if (vid && pcv) drawCv(bg, fg, ln, lab, txt, pct);
@@ -1134,8 +1134,11 @@
     d.title = 'Timer';
     st.textContent = `:root{--bg:#111;--fg:#fff;--ln:#7c4dff}*{box-sizing:border-box}html{background:var(--bg)}html,body{height:100%;margin:0}body{display:flex;flex-direction:column;gap:8px;padding:12px;background:var(--bg);color:var(--fg);font-family:${f};border:5px solid var(--ln)}#pl{font-size:12px;font-weight:700;letter-spacing:.2em;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#pd{flex:1;display:flex;align-items:center;justify-content:center;font-size:min(24vw,40vh);font-weight:700;letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums}.bar{height:10px;border:2px solid var(--fg)}.bar i{display:block;height:100%;background:var(--fg);transition:width .25s linear}.a{display:flex;gap:8px}button{flex:1;padding:8px;border:2px solid var(--fg);background:var(--fg);color:var(--bg);font:inherit;font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;cursor:pointer}button:disabled{opacity:.4;cursor:default}[hidden]{display:none!important}`;
     d.head.appendChild(st);
-    d.body.innerHTML = '<div id="pl"></div><div id="pd" role="timer"></div><div class="bar"><i id="pb"></i></div><div class="a"><button id="pgo">Pause</button><button id="pst">Stop alarm</button><button id="prs">Reset</button></div>';
-    d.getElementById('pgo').onclick = () => $t('tPause').click();
+    d.body.innerHTML = '<div id="pl"></div><div id="pd" role="timer"></div><div class="bar"><i id="pb"></i></div><div class="a"><button id="pgo">&#9654; Play</button><button id="pst">Stop alarm</button><button id="prs">Reset</button></div>';
+    d.getElementById('pgo').onclick = () => {
+      if (state === 'running' || state === 'paused') $t('tPause').click();
+      else { if (state === 'done') $t('tReset').click(); $t('tGo').click(); }
+    };
     d.getElementById('pst').onclick = () => $t('tStop').click();
     d.getElementById('prs').onclick = () => $t('tReset').click();
   }
