@@ -329,6 +329,8 @@
   .tm-vol { display: flex; align-items: center; gap: 14px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line2); background: var(--card); }
   .tm-vol label { font-size: 11px; color: var(--dim); letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; }
   .tm-vol input { flex: 1; min-width: 0; accent-color: var(--accent); }
+  .tm-file { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; font-size: 11px; color: var(--dim); }
+  .tm-file #tFileName { overflow-wrap: anywhere; }
   .tm-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
   .tm-foot .grow { flex: 1; }
   .tm-form :disabled { opacity: .5; cursor: not-allowed; }
@@ -607,7 +609,8 @@
             <button type="button" class="tm-ic" id="tMore" aria-label="Volume" aria-expanded="false">&middot;&middot;&middot;</button>
             <label class="rd tm-rep"><input type="checkbox" id="tRep"> Repeat sound</label>
           </div>
-          <div class="tm-vol" id="tVolRow" hidden><label for="tVol">Volume <b id="tVolO">70%</b></label><input id="tVol" type="range" min="0" max="100" value="70"></div>
+          <div class="tm-file"><button type="button" class="btn sm" id="tFileBtn">Choose MP3&hellip;</button><input type="file" id="tFile" accept="audio/*,.mp3" hidden><span id="tFileName">No file chosen</span><button type="button" class="btn sm" id="tFileX" hidden>Remove</button></div>
+          <div class="tm-vol" id="tVolRow" hidden><label for="tVol">Volume <b id="tVolO">100%</b></label><input id="tVol" type="range" min="0" max="150" value="100"></div>
         </div>
 
         <div><label class="tm-lab" for="tTitle">Title</label><input type="text" id="tTitle" class="tm-in" maxlength="60" autocomplete="off"></div>
@@ -942,9 +945,9 @@
   const $t = id => document.getElementById(id);
   const TK = 'ib-timer2';
   const SNAMES = [['digital', 'Digital'], ['chime', 'Chime'], ['bell', 'Bell'], ['kalimba', 'Kalimba'], ['arcade', 'Arcade'], ['marimba', 'Marimba'], ['horn', 'Air Horn'], ['gentle', 'Gentle'], ['ping', 'Soft Ping'], ['droplet', 'Droplet'], ['woodblock', 'Woodblock'], ['harp', 'Harp'], ['crystal', 'Crystal'], ['dingdong', 'Ding Dong']];
-  const T = { mode: 'count', secs: 80, zero: 'restart', sound: 'digital', repeat: false, msg: false, title: '', vol: 70, dt: '' };
+  const T = { mode: 'count', secs: 80, zero: 'restart', sound: 'digital', repeat: false, msg: false, title: '', vol: 100, dt: '', fileName: '' };
   try { Object.assign(T, JSON.parse(store.get(TK)) || {}); } catch (e) {}
-  if (!SNAMES.some(x => x[0] === T.sound)) T.sound = 'digital';
+  if (T.sound !== 'custom' && !SNAMES.some(x => x[0] === T.sound)) T.sound = 'digital';
 
   // sounds (Web Audio, synthesized)
   const env = (c, d, o) => { const x = c.createOscillator(), g = c.createGain(), v = o.v || .3, a = o.a || .008; x.type = o.type || 'sine'; x.frequency.setValueAtTime(o.f, o.t);
@@ -968,15 +971,53 @@
     dingdong: (c, d, t) => { [659.25, 523.25].forEach((f, i) => { env(c, d, { f, t: t + i * .55, d: 1.3, v: .3, a: .01 }); env(c, d, { f: f * 2.01, t: t + i * .55, d: .5, v: .08, a: .01 }); }); return 2.2; }
   };
   let ctx = null, master = null, prevM = null, nextAt = 0, ringStart = 0, ringing = false, loop = false;
-  const gain = () => Math.pow(T.vol / 100, 2);
+  const gain = () => Math.pow(T.vol / 100, 1.5) * 2.5;   // louder than before; a limiter below stops clipping
   const getCtx = () => { if (!ctx) { const A = window.AudioContext || window.webkitAudioContext; if (A) ctx = new A(); } if (ctx && ctx.state === 'suspended') ctx.resume(); return ctx; };
-  const mkMaster = c => { const m = c.createGain(); m.gain.value = gain(); m.connect(c.destination); return m; };
-  const fade = (m, c) => { if (!m) return; m.gain.cancelScheduledValues(c.currentTime); m.gain.setTargetAtTime(0, c.currentTime, .02); setTimeout(() => { try { m.disconnect(); } catch (e) {} }, 400); };
+  const mkMaster = c => { const m = c.createGain(), lim = c.createDynamicsCompressor(); m.gain.value = gain(); lim.threshold.value = -8; lim.knee.value = 6; lim.ratio.value = 14; lim.attack.value = .002; lim.release.value = .15; m.connect(lim); lim.connect(c.destination); m._c = lim; return m; };
+  const fade = (m, c) => { if (!m) return; m.gain.cancelScheduledValues(c.currentTime); m.gain.setTargetAtTime(0, c.currentTime, .02); setTimeout(() => { try { m.disconnect(); if (m._c) m._c.disconnect(); } catch (e) {} }, 400); };
   function preview() { const c = getCtx(); if (!c) return; fade(prevM, c); prevM = mkMaster(c); SOUNDS[T.sound](c, prevM, c.currentTime + .03); }
   function ringOnce() { const c = getCtx(); if (!c) return; const m = mkMaster(c); const len = SOUNDS[T.sound](c, m, c.currentTime + .03); setTimeout(() => fade(m, c), (len + .3) * 1000); }
   function startLoop() { const c = getCtx(); if (!c) return; if (master) fade(master, c); master = mkMaster(c); nextAt = c.currentTime + .05; ringStart = Date.now(); loop = true; pump(); }
   function pump() { if (!ctx || !master || !loop) return; while (ctx.currentTime + .4 >= nextAt) nextAt += SOUNDS[T.sound](ctx, master, nextAt); }
   function stopAlarm() { loop = false; ringing = false; if (master && ctx) fade(master, ctx); master = null; if (state !== 'running' && state !== 'paused') tickStop(); tmRender(); }
+
+
+  // ----- custom MP3 as the alarm -----
+  let customBuf = null;
+  SOUNDS.custom = (c, d, t) => { if (!customBuf) return SOUNDS.digital(c, d, t); const src = c.createBufferSource(); src.buffer = customBuf; src.connect(d); src.start(t); return customBuf.duration + .4; };
+  const idbOpen = () => new Promise((res, rej) => { const r = indexedDB.open('ib-audio', 1); r.onupgradeneeded = () => r.result.createObjectStore('f'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  const idbPut = async (k, v) => { const db = await idbOpen(); return new Promise((res, rej) => { const tx = db.transaction('f', 'readwrite'); if (v == null) tx.objectStore('f').delete(k); else tx.objectStore('f').put(v, k); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); };
+  const idbGet = async k => { const db = await idbOpen(); return new Promise((res, rej) => { const r = db.transaction('f').objectStore('f').get(k); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); };
+  function fileUi() {
+    const opt = $t('tSnd').querySelector('option[value=custom]');
+    opt.textContent = customBuf ? 'My MP3: ' + (T.fileName || 'file') : 'My MP3 file (none chosen)';
+    $t('tFileName').textContent = customBuf ? (T.fileName || 'file') + ' · ' + Math.round(customBuf.duration) + ' s' : 'No file chosen';
+    $t('tFileX').hidden = !customBuf;
+  }
+  async function setCustom(ab, name, persist) {
+    const c = getCtx(); if (!c) throw new Error('no audio');
+    customBuf = await c.decodeAudioData(ab.slice(0));
+    T.fileName = name; fileUi();
+    if (persist) { try { await idbPut('timer', { ab, name }); } catch (e) {} }
+  }
+  $t('tFileBtn').onclick = () => $t('tFile').click();
+  $t('tFile').onchange = async e => {
+    const f = e.target.files && e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    try {
+      await setCustom(await f.arrayBuffer(), f.name, true);
+      $t('tSnd').value = 'custom'; readForm(); preview();
+    } catch (err) { alert('Could not read that audio file. Try an MP3, WAV or M4A.'); }
+  };
+  $t('tFileX').onclick = async () => {
+    customBuf = null; T.fileName = ''; try { await idbPut('timer', null); } catch (e) {}
+    if ($t('tSnd').value === 'custom') $t('tSnd').value = 'digital';
+    readForm(); fileUi();
+  };
+  async function loadSavedFile() {
+    try { const r = await idbGet('timer'); if (r && r.ab) { T.fileName = r.name; customBuf = await getCtxForDecode().decodeAudioData(r.ab.slice(0)); fileUi(); } } catch (e) {}
+  }
+  function getCtxForDecode() { return ctx || (ctx = new (window.AudioContext || window.webkitAudioContext)()); }
 
   // timing (a worker keeps time in background tabs)
   let state = 'idle', tmTotal = 0, rem = 0, endAt = 0, fired = false, worker = null, fb = null;
@@ -991,7 +1032,7 @@
   const H = $t('tH'), M = $t('tM'), S = $t('tS');
   const fill = (sel, n) => { sel.innerHTML = Array.from({ length: n }, (_, i) => `<option value="${i}">${pad(i)}</option>`).join(''); };
   fill(H, 100); fill(M, 60); fill(S, 60);
-  $t('tSnd').innerHTML = SNAMES.map(([k, n]) => `<option value="${k}">${n}</option>`).join('');
+  $t('tSnd').innerHTML = SNAMES.map(([k, n]) => `<option value="${k}">${n}</option>`).join('') + '<option value="custom">My MP3 file (none chosen)</option>';
   const secsNow = () => (+H.value) * 3600 + (+M.value) * 60 + (+S.value);
   function writeSecs(s) { s = Math.max(0, Math.min(99 * 3600 + 3599, s)); H.value = Math.floor(s / 3600); M.value = Math.floor(s % 3600 / 60); S.value = s % 60; }
   const radio = (name, v) => { const r = document.querySelector(`input[name=${name}][value=${v}]`); if (r) r.checked = true; };
@@ -1168,7 +1209,7 @@
   }
   pipBtn.addEventListener('click', () => (pw || vid) ? closePip() : openPip());
 
-  writeForm(); modeUi(); tmRender();
+  writeForm(); modeUi(); tmRender(); fileUi(); loadSavedFile();
   setView(store.get('ib-view') || 'scan');
 })();
 </script>
